@@ -6,9 +6,38 @@ import pandas as pd
 from sqlalchemy import text, func, desc, asc
 from models import mart_newdata_, archived_data, mart_today_stats, mart_next_3_days_stats, mart_today, mart_next_3_days
 from sqlalchemy.ext.asyncio import AsyncSession, AsyncConnection # for later use with FastAPI and async calls
+from typing import Optional
 
 PANEL_AREA_M2 = 2.7
 PANEL_EFFICIENCY = 0.217
+CSV_EXPORT_TABLES = {"weather_department", "weather_region"}
+
+
+def _format_csv_field(value) -> str:
+    if value is None:
+        return ""
+    field = str(value)
+    if any(character in field for character in (';', '"', '\r', '\n')):
+        return '"' + field.replace('"', '""') + '"'
+    return field
+
+
+def get_table_csv(db: Session, table_name: str) -> Optional[str]:
+    """Return all rows of an allowed datawarehouse table as a CSV download body."""
+    if table_name not in CSV_EXPORT_TABLES:
+        raise ValueError(f"CSV export is not enabled for table {table_name!r}.")
+
+    result = db.execute(text(f"SELECT * FROM datawarehouse.{table_name}"))
+    columns = result.keys()
+    rows = result.fetchall()
+    if not rows:
+        return None
+
+    csv_rows = [
+        "; ".join(_format_csv_field(value) for value in columns),
+        *("; ".join(_format_csv_field(value) for value in row) for row in rows),
+    ]
+    return "\r\n".join(csv_rows) + "\r\n"
 
 
 def get_data(db: Session):

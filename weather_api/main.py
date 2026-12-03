@@ -9,6 +9,7 @@ from crud import *
 from schemas import *
 from typing import List
 from fastapi import FastAPI, Depends, HTTPException, Query, Security
+from fastapi.responses import Response
 from fastapi.security.api_key import APIKeyHeader
 
 import uvicorn
@@ -57,6 +58,10 @@ tags = [
     {
         "name": "analytics",
         "description": "Summary statistics grouped by geographic level and forecast period."
+    },
+    {
+        "name": "csv-exports",
+        "description": "Download weather datawarehouse tables as CSV files."
     }
 ]
 
@@ -342,6 +347,48 @@ def _get_entire_data(db: Session = Depends(get_db)):
     if not data:
         raise HTTPException(status_code=404, detail="Entire data so far not found")
     return data
+
+
+def _csv_download(table_name: str, db: Session) -> Response:
+    content = get_table_csv(db=db, table_name=table_name)
+    if content is None:
+        raise HTTPException(status_code=404, detail=f"No rows found in {table_name}")
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{table_name}.csv"'},
+    )
+
+
+@app.get(
+    "/exports/weather_department.csv",
+    tags=["csv-exports"],
+    dependencies=dependencies,
+    summary="Download department weather data as CSV",
+    description=(
+        "Downloads all rows from `datawarehouse.weather_department` as a CSV file "
+        "using the exact `; ` (semicolon-space) separator."
+    ),
+    responses={404: {"description": "The table has no rows."}},
+)
+def _export_weather_department_csv(db: Session = Depends(get_db)):
+    return _csv_download(table_name="weather_department", db=db)
+
+
+@app.get(
+    "/exports/weather_region.csv",
+    tags=["csv-exports"],
+    dependencies=dependencies,
+    summary="Download regional weather data as CSV",
+    description=(
+        "Downloads all rows from `datawarehouse.weather_region` as a CSV file "
+        "using the exact `; ` (semicolon-space) separator."
+    ),
+    responses={404: {"description": "The table has no rows."}},
+)
+def _export_weather_region_csv(db: Session = Depends(get_db)):
+    return _csv_download(table_name="weather_region", db=db)
+
 
 @app.get(
     "/get_temp_data",

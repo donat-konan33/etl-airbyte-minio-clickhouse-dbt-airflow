@@ -10,6 +10,7 @@ API REST développée avec FastAPI permettant d'accéder aux données météorol
 - **Analyses** : statistiques et agrégations par région ou département
 - **Données pour l'apprentissage automatique** : jeux de données préparés pour les pipelines de machine learning
 - **Gestion des utilisateurs** : système d'authentification utilisateur de base
+- **Exports CSV** : téléchargement des tables météo par département et par région
 
 ## Technologies utilisées
 
@@ -135,6 +136,16 @@ Référence : [fiche technique Trina Solar TSM-DE19R](https://static.trinasolar.
 
 - `GET /analytics/stats?level={region|department}&period={today|next3days}&top={true|false}` : statistiques et indicateurs synthétiques
 
+#### Exports CSV
+
+- `GET /exports/weather_department.csv` : télécharge `datawarehouse.weather_department`
+- `GET /exports/weather_region.csv` : télécharge `datawarehouse.weather_region`
+
+Les deux exports renvoient un fichier CSV UTF-8 dont le séparateur est exactement
+`; ` (point-virgule suivi d'une espace). Comme les autres endpoints de données,
+ils nécessitent l'en-tête `X-API-Key`, configuré par `FAST_API_KEY`. Si la table
+ne contient aucune ligne, l'API renvoie `404`.
+
 ## Modèles de données
 
 ### Champs des données météorologiques
@@ -195,6 +206,13 @@ curl "http://localhost:8005/solar_geo_data?date=2024-01-15"
 
 ```bash
 curl "http://localhost:8005/analytics/stats?level=department&period=today&top=true"
+```
+
+### Télécharger les données par département au format CSV
+
+```bash
+curl -H "X-API-Key: $FAST_API_KEY" \
+  -OJ "http://localhost:8005/exports/weather_department.csv"
 ```
 
 ## Documentation de l'API

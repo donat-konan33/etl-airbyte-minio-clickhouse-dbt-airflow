@@ -3,7 +3,8 @@ import pandas as pd
 from fastapi.testclient import TestClient
 from unittest.mock import MagicMock, patch
 from project_functions.python.clickhouse_crud import ClickHouseQueries, get_clickhouse_client
-from weather_api.main import app
+from weather_api.crud import get_table_csv
+from weather_api.main import app, get_db, verify_api_key
 import textwrap
 # fixtures for the tests : prepare resources for the tests
 
@@ -23,6 +24,72 @@ def test_health_endpoint_returns_ok():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_get_table_csv_uses_semicolon_space_and_escapes_values():
+    result = MagicMock()
+    result.keys.return_value = ["department", "description"]
+    result.fetchall.return_value = [
+        ("north; central", 'rain "heavy"'),
+        (None, "line\nbreak"),
+    ]
+    db = MagicMock()
+    db.execute.return_value = result
+
+    csv_content = get_table_csv(db, "weather_department")
+
+    assert csv_content == (
+        'department; description\r\n'
+        '"north; central"; "rain ""heavy"""\r\n'
+        '; "line\nbreak"\r\n'
+    )
+    assert str(db.execute.call_args.args[0]) == (
+        "SELECT * FROM datawarehouse.weather_department"
+    )
+
+
+def test_get_table_csv_rejects_tables_outside_the_export_allowlist():
+    db = MagicMock()
+
+    with pytest.raises(ValueError, match="CSV export is not enabled"):
+        get_table_csv(db, "weather_department; DROP TABLE users")
+
+    db.execute.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("path", "table_name"),
+    [
+        ("/exports/weather_department.csv", "weather_department"),
+        ("/exports/weather_region.csv", "weather_region"),
+    ],
+)
+def test_csv_export_routes_return_downloads(path, table_name):
+    app.dependency_overrides[get_db] = lambda: object()
+    app.dependency_overrides[verify_api_key] = lambda: "test-key"
+    try:
+        with patch("weather_api.main.get_table_csv", return_value="name\r\nvalue\r\n") as export:
+            response = client.get(path)
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "text/csv; charset=utf-8"
+    assert response.headers["content-disposition"] == f'attachment; filename="{table_name}.csv"'
+    assert response.text == "name\r\nvalue\r\n"
+    assert export.call_args.kwargs["table_name"] == table_name
+
+
+def test_csv_export_route_returns_404_for_empty_table():
+    app.dependency_overrides[get_db] = lambda: object()
+    app.dependency_overrides[verify_api_key] = lambda: "test-key"
+    try:
+        with patch("weather_api.main.get_table_csv", return_value=None):
+            response = client.get("/exports/weather_region.csv")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 404
 
 
 def test_clickhouse_client_falls_back_to_localhost_when_docker_host_is_unreachable():
