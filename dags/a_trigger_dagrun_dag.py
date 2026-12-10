@@ -36,4 +36,10 @@ with DAG(
         logical_date="{{ ts }}",
     )
 
-    start_task >> trigger_init >> [trigger_A, trigger_B]
+    trigger_C = TriggerDagRunOperator(
+        task_id='trigger_dbt_models_clickhouse',
+        trigger_dag_id="dbt_models_clickhouse_department_and_region_summaries",
+        logical_date="{{ ts }}",
+    )
+
+    start_task >> trigger_init >> [trigger_A, trigger_B, trigger_C]

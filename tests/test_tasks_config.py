@@ -53,3 +53,14 @@ def test_bootstrap_and_daily_dbt_dag_prerequisites(dag_bag):
     assert ensure_task is not None, "Daily dbt DAG is missing the reference-table guard"
     assert dbt_task is not None, "Daily dbt DAG is missing the dbt build task"
     assert "dbt_build" in ensure_task.downstream_task_ids, "The guard must precede dbt build"
+
+
+def test_weekly_dbt_dag_builds_weather_summaries(dag_bag):
+    """The dbt DAG should run weekly and build both weather summary tables."""
+    dag = dag_bag.dags.get("dbt_models_clickhouse")
+    assert dag is not None, "Weekly dbt DAG is missing"
+    assert dag.schedule_interval == "0 2 * * 0"
+
+    dbt_task = dag.get_task("dbt_build")
+    assert "+weather_department" in dbt_task.bash_command
+    assert "+weather_region" in dbt_task.bash_command

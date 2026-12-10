@@ -48,9 +48,12 @@ flowchart LR
     subgraph orchestration["Orchestration — Apache Airflow"]
         scheduler["Scheduler Airflow"]
         etl["DAG python_etl<br/>extraction et normalisation"]
-        dbt_task["DAG dbt_models_clickhouse<br/>dbt build"]
+        daily_dbt["DAG dbt_transformation<br/>task dbt_daily_transformation"]
+        weekly_dbt["DAG dbt_models_clickhouse_<br/>department_and_region_summaries<br/>hebdomadaire"]
         scheduler --> etl
-        scheduler --> dbt_task
+        scheduler --> daily_dbt
+        scheduler --> weekly_dbt
+        daily_dbt --> weekly_dbt
     end
 
     source --> etl
@@ -65,9 +68,11 @@ flowchart LR
     reference --> staging
     staging --> marts["dbt — mart_newdata_"]
     marts --> archive["archived_data<br/>historique incrémental"]
+    archive --> summaries["weather_department / weather_region<br/>synthèses hebdomadaires"]
     marts --> reporting["mart_today / mart_next_3_days<br/>et tables statistiques"]
-    dbt_task -. lit .-> raw_weather
-    dbt_task -. construit .-> marts
+    daily_dbt -. lit .-> raw_weather
+    daily_dbt -. construit .-> marts
+    weekly_dbt -. reconstruit .-> summaries
 
     reporting --> api["FastAPI<br/>API météo et solaire"]
     marts --> api
@@ -83,6 +88,22 @@ Le DAG `python_etl` charge les données normalisées en parallèle dans MinIO
 analytiques consommés par l'API. PostgreSQL est réservé aux métadonnées
 d'orchestration d'Airflow ; il ne stocke pas les données météo. Airbyte reste
 une intégration historique et optionnelle, détaillée dans [airbyte/README.md](airbyte/README.md).
+
+Le DAG `dbt_transformation` s'exécute chaque jour à 02:00 UTC. Son task
+`ensure_reference_tables_ready` vérifie les tables sources requises, puis le
+task `dbt_daily_transformation` construit la chaîne dbt jusqu'à `archived_data`.
+
+Le DAG `dbt_models_clickhouse_department_and_region_summaries` s'exécute
+également chaque dimanche à 02:00 UTC (cron `0 2 * * 0`). Son task
+`wait_for_daily_dbt` attend la fin du task `dbt_daily_transformation` dans
+`dbt_transformation`, puis son task `dbt_weekly_transformation` reconstruit
+uniquement les tables
+`weather_department` et `weather_region` à partir de `archived_data`.
+
+Le DAG `trigger_new_dags` peut déclencher ces deux transformations, ainsi que
+l'initialisation des tables de référence et le DAG `python_etl`. Le DAG
+hebdomadaire conserve néanmoins son attente interne sur le task
+`dbt_daily_transformation` du DAG quotidien.
 
 ## Technologies utilisées
 
@@ -123,8 +144,10 @@ Puis modifiez les valeurs dans `.env` pour qu'elles correspondent à votre envir
 - `CLICKHOUSE_DB` / `CLICKHOUSE_USER` / `CLICKHOUSE_PASSWORD`
 - `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD`
 - `AIRFLOW_ADMIN_*`
-- `AIRFLOW__CORE__FERNET_KEY`
-- `AIRFLOW__WEBSERVER__SECRET_KEY`
+
+Les variables `AIRFLOW__CORE__FERNET_KEY` et
+`AIRFLOW__WEBSERVER__SECRET_KEY` ne sont pas nécessaires pour cette stack
+Airflow 2.10.3. Elles concernent principalement Airflow 3.x.
 
 Important :
 - utilisez les noms de services Docker à l'intérieur du réseau (`minio`, `clickhouse-server`, `postgres`),
