@@ -39,7 +39,7 @@ with DAG(
     )
 
     dbt_transformation = BashOperator(
-        task_id="dbt_build",
+        task_id="dbt_daily_transformation",
         bash_command=f"dbt build --resource-type model --select +mart_newdata_+ --project-dir {DBT_DIR}"
     )
 
